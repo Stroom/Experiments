@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gated Knowledge Calculator</title>
+    <style>
+        :root {
+            --bg-color: #f4f6f8;
+            --panel-bg: #ffffff;
+            --border-color: #dcdfe6;
+            --primary-color: #2563eb;
+            --success-color: #16a34a;
+            --danger-color: #dc2626;
+            --warning-color: #d97706;
+            --text-main: #1f2937;
+            --text-muted: #6b7280;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); height: 100vh; display: flex; flex-direction: column; }
+        header { background: var(--panel-bg); padding: 1rem; border-bottom: 1px solid var(--border-color); text-align: center; }
+
+        .app-container { display: flex; flex: 1; overflow: hidden; padding: 1rem; gap: 1rem; }
+        .column { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; display: flex; flex-direction: column; transition: all 0.3s ease; }
+        
+        /* Layout logic for 3 columns */
+        .col-calc { flex: 0 0 340px; display: flex; flex-direction: column; }
+        .col-tests { flex: 1; min-width: 300px; }
+        .col-admin { flex: 1; min-width: 300px; }
+
+        .column-header { padding: 0.75rem 1rem; background: #f8fafc; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; border-radius: 8px 8px 0 0; }
+        .column-body { padding: 1rem; overflow-y: auto; flex: 1; display: flex; flex-direction: column; }
+        
+        /* Collapsible State */
+        .collapsed .column-body { display: none; }
+        .collapsed { flex: 0 0 45px !important; min-width: unset !important; }
+        .collapsed .column-header { border-bottom: none; height: 100%; writing-mode: vertical-rl; text-orientation: mixed; padding: 1rem 0.5rem; cursor: pointer; }
+        .collapsed .toggle-btn { transform: rotate(180deg); }
+
+        /* Calculator Styles */
+        .calc-display { background: #0f172a; color: #f8fafc; text-align: right; padding: 1rem; border-radius: 6px; margin-bottom: 1rem; }
+        .calc-display .main-val { font-size: 1.75rem; font-weight: bold; word-break: break-all; }
+        .calc-display .sub-val { font-size: 0.85rem; color: #94a3b8; height: 1.2rem; }
+        .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
+        button { border: 1px solid var(--border-color); background: #f1f5f9; padding: 0.75rem; font-size: 1.1rem; font-weight: 600; border-radius: 6px; cursor: pointer; transition: background 0.1s; }
+        button:hover:not(:disabled) { background: #e2e8f0; }
+        button:disabled { opacity: 0.4; cursor: not-allowed; position: relative; }
+        button.op-btn { background: #e0e7ff; color: #4338ca; }
+        button.action-btn { background: #fee2e2; color: #991b1b; }
+
+        /* Calculator Bottom Bar */
+        .calc-footer { margin-top: auto; padding-top: 1rem; display: flex; justify-content: flex-end; }
+        .about-btn { background: transparent; border: 1px solid var(--border-color); font-size: 0.85rem; color: var(--text-muted); padding: 0.3rem 0.75rem; border-radius: 20px; }
+        .about-btn:hover { background: #e2e8f0; color: var(--text-main); }
+
+        /* Form & Cards */
+        .card { border: 1px solid var(--border-color); border-radius: 6px; padding: 1rem; margin-bottom: 1rem; background: #fff; }
+        .q-item { margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px dashed var(--border-color); }
+        .q-item label { display: block; font-weight: bold; margin-bottom: 0.25rem; }
+        input[type="text"] { width: 100%; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 4px; }
+        .btn-primary { background: var(--primary-color); color: white; border: none; width: 100%; margin-top: 0.5rem; }
+        .btn-primary:hover { background: #1d4ed8; }
+        
+        /* Badges & Admin */
+        .badge { padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
+        .badge-locked { background: #fee2e2; color: #991b1b; }
+        .badge-temp { background: #fef3c7; color: #92400e; }
+        .badge-unlocked { background: #dcfce7; color: #166534; }
+        
+        .log-entry { font-size: 0.8rem; padding: 0.4rem; border-bottom: 1px solid #f1f5f9; }
+        .prereq-msg { color: var(--danger-color); font-size: 0.9rem; margin-bottom: 0.5rem; }
+
+        /* Modal Overlay */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.5); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-card { background: var(--panel-bg); width: 90%; max-width: 650px; max-height: 85vh; border-radius: 8px; border: 1px solid var(--border-color); display: flex; flex-direction: column; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        .modal-header { padding: 1rem; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border-radius: 8px 8px 0 0; }
+        .modal-body { padding: 1.5rem; overflow-y: auto; font-size: 0.95rem; line-height: 1.6; color: var(--text-main); }
+        .close-btn { background: transparent; border: none; font-size: 1.25rem; color: var(--text-muted); cursor: pointer; padding: 0 0.5rem; }
+        .close-btn:hover { color: var(--text-main); }
+        .modal-body h4 { margin-top: 1.2rem; margin-bottom: 0.4rem; color: var(--primary-color); }
+        .modal-body ul { margin-left: 1.2rem; margin-top: 0.4rem; }
+        .modal-body li { margin-bottom: 0.4rem; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h2>Gated Knowledge Calculator</h2>
+</header>
+
+<div class="app-container">
+    <!-- COLUMN 1: CALCULATOR -->
+    <div class="column col-calc">
+        <div class="column-header">
+            <h3>Calculator</h3>
+        </div>
+        <div class="column-body">
+            <div class="calc-display">
+                <div class="sub-val" id="calc-sub-display"></div>
+                <div class="main-val" id="calc-display">0</div>
+            </div>
+            <div class="calc-grid">
+                <button onclick="calcClear()" class="action-btn">C</button>
+                <button onclick="calcOp('sqrt')" id="btn-sqrt" class="op-btn">√</button>
+                <button onclick="calcOp('square')" id="btn-square" class="op-btn">x²</button>
+                <button onclick="calcOp('/')" id="btn-divide" class="op-btn">÷</button>
+
+                <button onclick="calcNum('7')">7</button>
+                <button onclick="calcNum('8')">8</button>
+                <button onclick="calcNum('9')">9</button>
+                <button onclick="calcOp('*')" id="btn-multiply" class="op-btn">×</button>
+
+                <button onclick="calcNum('4')">4</button>
+                <button onclick="calcNum('5')">5</button>
+                <button onclick="calcNum('6')">6</button>
+                <button onclick="calcOp('-')" id="btn-subtract" class="op-btn">-</button>
+
+                <button onclick="calcNum('1')">1</button>
+                <button onclick="calcNum('2')">2</button>
+                <button onclick="calcNum('3')">3</button>
+                <button onclick="calcOp('+')" id="btn-add" class="op-btn">+</button>
+
+                <button onclick="calcNum('0')">0</button>
+                <button onclick="calcNum('.')">.</button>
+                <button onclick="calcToggleSign()">+/-</button>
+                <button onclick="calcEquals()" class="op-btn">=</button>
+            </div>
+            
+            <div class="calc-footer">
+                <button class="about-btn" onclick="openAboutModal()">About Concept</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- COLUMN 2: TESTS -->
+    <div class="column col-tests" id="col-tests">
+        <div class="column-header" onclick="toggleColumn('col-tests')">
+            <h3>Tests Panel</h3>
+            <span class="toggle-btn">◀</span>
+        </div>
+        <div class="column-body" id="tests-container">
+            <p style="color: var(--text-muted);">Select a locked function in the calculator or click below to start a test.</p>
+            <div id="test-selector-list" style="margin-top: 1rem;"></div>
+            <div id="active-test-area"></div>
+        </div>
+    </div>
+
+    <!-- COLUMN 3: ADMIN -->
+    <div class="column col-admin" id="col-admin">
+        <div class="column-header" onclick="toggleColumn('col-admin')">
+            <h3>Admin & Proof-of-Knowledge</h3>
+            <span class="toggle-btn">◀</span>
+        </div>
+        <div class="column-body">
+            <h4>Function Unlock Status</h4>
+            <div id="admin-status-list" style="margin-top: 0.5rem;"></div>
+            
+            <h4 style="margin-top: 1.5rem;">Activity Log</h4>
+            <div id="admin-history-log" style="margin-top: 0.5rem; max-height: 200px; overflow-y: auto;"></div>
+
+            <button onclick="resetAllData()" class="action-btn" style="width: 100%; margin-top: 1.5rem;">Reset All Progress</button>
+        </div>
+    </div>
+</div>
+
+<!-- ABOUT MODAL POPUP -->
+<div class="modal-overlay" id="about-modal">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3>Why Gated Functionality Tools?</h3>
+            <button class="close-btn" onclick="closeAboutModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <p><strong>The Black-Box AI Problem:</strong> Modern LLMs and automated software empower users to execute complex tasks far beyond their independent expertise. However, this creates a dangerous dynamic: it becomes effortless to generate results that <em>appear</em> correct but harbor subtle, critical flaws, getting the right answer through broken logic that fails under different conditions.</p>
+            
+            <h4>The Solution: A Knowledge "Driver's License"</h4>
+            <p>Instead of acting as a blind black-box, a personalized tool should understand the true skill boundaries of the human operating it. Before granting access to advanced features, the system verifies that the user understands the underlying principles. To prevent knowledge decay, periodic retention mini-tests ensure the operator keeps their skills sharp over time. Much like maintaining a driver's license.</p>
+
+            <h4>A Framework for Responsible AI & Learning</h4>
+            <p>This calculator serves as a practical proof-of-concept for how an AI assistant can track, evaluate, and scaffold user competence. This paradigm can expand into a broader educational framework across multiple domains:</p>
+            <ul>
+                <li><strong>Software Engineering & Code AI:</strong> Gating autocompletion for complex algorithms or design patterns until the developer demonstrates manual implementation or code-reading proficiency.</li>
+                <li><strong>Data Science & Analytics:</strong> Unlocking automated statistical models only after proving an understanding of their underlying assumptions and edge cases.</li>
+                <li><strong>Medical & Clinical Support Tools:</strong> Requiring diagnostic reasoning verification before allowing automated triage recommendations.</li>
+                <li><strong>Financial & Risk Modeling:</strong> Locking automated portfolio tools until the user proves comprehension of underlying volatility metrics and risk exposure.</li>
+            </ul>
+            <p style="margin-top: 1rem; font-style: italic; color: var(--text-muted);">By coupling tool capability directly to human competence, technology acts as an empowering teacher rather than a crutch.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+// --- CONSTANTS & CONFIG ---
+const FUNCTIONS = ['add', 'subtract', 'multiply', 'divide', 'square', 'sqrt'];
+const PREREQS = {
+    'add': [], 'subtract': [],
+    'multiply': ['add', 'subtract'], 'divide': ['add', 'subtract'],
+    'square': ['multiply', 'divide'], 'sqrt': ['multiply', 'divide']
+};
+const RETENTION_INTERVALS = [5 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000]; // 5m, 15m, 30m in ms
+
+// --- INITIAL STATE & STORAGE ---
+let appData = JSON.parse(localStorage.getItem('calc_knowledge_data')) || {};
+
+function initData() {
+    FUNCTIONS.forEach(fn => {
+        if (!appData[fn]) {
+            appData[fn] = {
+                status: 'locked', // 'locked', 'temp', 'unlocked'
+                stage: 0,         // 0: Initial 10-q, 1: Passed 10-q (awaits 5m), 2: Passed 5m (awaits 15m), 3: Passed 15m (awaits 30m), 4: Permanent
+                nextTestTime: null,
+                history: []
+            };
+        }
+    });
+    saveData();
+}
+
+function saveData() {
+    localStorage.setItem('calc_knowledge_data', JSON.stringify(appData));
+    updateUI();
+}
+
+// --- NUMBER FORMATTING ---
+function formatResult(val) {
+    if (isNaN(val) || !isFinite(val)) return "Error";
+    if (Number.isInteger(val)) return val.toString();
+    return parseFloat(val.toFixed(6)).toString();
+}
+
+// --- CALCULATOR ENGINE ---
+let calcState = {
+    display: '0',
+    subDisplay: '',
+    operand1: null,
+    operator: null,
+    waitingForSecondOp: false
+};
+
+function updateCalcDisplay() {
+    document.getElementById('calc-display').innerText = calcState.display;
+    document.getElementById('calc-sub-display').innerText = calcState.subDisplay;
+}
+
+function calcNum(char) {
+    if (calcState.waitingForSecondOp) {
+        calcState.display = char;
+        calcState.waitingForSecondOp = false;
+    } else {
+        if (char === '.' && calcState.display.includes('.')) return;
+        calcState.display = calcState.display === '0' && char !== '.' ? char : calcState.display + char;
+    }
+    updateCalcDisplay();
+}
+
+function calcClear() {
+    calcState = { display: '0', subDisplay: '', operand1: null, operator: null, waitingForSecondOp: false };
+    updateCalcDisplay();
+}
+
+function calcToggleSign() {
+    if (calcState.display.startsWith('-')) {
+        calcState.display = calcState.display.slice(1);
+    } else if (calcState.display !== '0') {
+        calcState.display = '-' + calcState.display;
+    }
+    updateCalcDisplay();
+}
+
+function calcOp(op) {
+    const map = { '+': 'add', '-': 'subtract', '*': 'multiply', '/': 'divide', 'square': 'square', 'sqrt': 'sqrt' };
+    let fnKey = map[op];
+
+    if (appData[fnKey].status === 'locked') {
+        openTestForFunction(fnKey);
+        return;
+    }
+
+    let val = parseFloat(calcState.display);
+
+    if (op === 'square' || op === 'sqrt') {
+        let res = op === 'square' ? val * val : Math.sqrt(val);
+        calcState.display = formatResult(res);
+        calcState.subDisplay = `${op}(${val})`;
+        calcState.waitingForSecondOp = true;
+        updateCalcDisplay();
+        return;
+    }
+
+    if (calcState.operand1 !== null && !calcState.waitingForSecondOp) {
+        calcEquals();
+    }
+    
+    calcState.operand1 = parseFloat(calcState.display);
+    calcState.operator = op;
+    calcState.subDisplay = `${calcState.display} ${op}`;
+    calcState.waitingForSecondOp = true;
+}
+
+function calcEquals() {
+    if (calcState.operator === null || calcState.waitingForSecondOp) return;
+    let val2 = parseFloat(calcState.display);
+    let val1 = calcState.operand1;
+    let res = 0;
+
+    switch (calcState.operator) {
+        case '+': res = val1 + val2; break;
+        case '-': res = val1 - val2; break;
+        case '*': res = val1 * val2; break;
+        case '/': res = val2 === 0 ? NaN : val1 / val2; break;
+    }
+
+    calcState.subDisplay = `${val1} ${calcState.operator} ${val2} =`;
+    calcState.display = formatResult(res);
+    calcState.operator = null;
+    calcState.operand1 = null;
+    calcState.waitingForSecondOp = true;
+    updateCalcDisplay();
+}
+
+// --- TESTS ENGINE & GENERATOR ---
+let activeTest = null;
+
+function checkPrereqs(fn) {
+    return PREREQS[fn].every(req => appData[req].status === 'unlocked' || appData[req].status === 'temp');
+}
+
+function generateQuestions(fn, count) {
+    let qSet = [];
+    for (let i = 0; i < count; i++) {
+        let a = Math.floor(Math.random() * 20) - 5;
+        let b = Math.floor(Math.random() * 15) + 1;
+        let qText = '', ans = 0;
+
+        switch(fn) {
+            case 'add': qText = `${a} + ${b}`; ans = a + b; break;
+            case 'subtract': qText = `${a} - ${b}`; ans = a - b; break;
+            case 'multiply': qText = `${a} × ${b}`; ans = a * b; break;
+            case 'divide': 
+                let prod = a * b;
+                qText = `${prod} ÷ ${b}`; ans = a; 
+                break;
+            case 'square': qText = `${a}²`; ans = a * a; break;
+            case 'sqrt': 
+                let sq = b * b;
+                qText = `√${sq}`; ans = b; 
+                break;
+        }
+        qSet.push({ id: i, q: qText, target: ans });
+    }
+    return qSet;
+}
+
+function openTestForFunction(fn) {
+    expandColumn('col-tests');
+    
+    if (!checkPrereqs(fn)) {
+        document.getElementById('active-test-area').innerHTML = `
+            <div class="card">
+                <p class="prereq-msg"><strong>Access Blocked:</strong> Complete prerequisite function tests first!</p>
+                <p>Required: ${PREREQS[fn].join(', ').toUpperCase()}</p>
+            </div>`;
+        return;
+    }
+
+    let isInitial = appData[fn].stage === 0;
+    let qCount = isInitial ? 10 : 3;
+    activeTest = {
+        fn: fn,
+        isInitial: isInitial,
+        questions: generateQuestions(fn, qCount)
+    };
+
+    let html = `<div class="card">
+        <h3>${fn.toUpperCase()} Test (${isInitial ? 'Initial 10 Questions' : 'Retention Re-test: 3 Questions'})</h3>
+        <p style="font-size:0.85rem; color: var(--text-muted); margin-bottom:1rem;">
+            Pass condition: ${isInitial ? '9/10 correct' : '3/3 correct (100%)'}.
+        </p>
+        <form id="test-form" onsubmit="submitTest(event)">`;
+
+    activeTest.questions.forEach((q, idx) => {
+        html += `
+            <div class="q-item">
+                <label>Q${idx+1}: ${q.q} = </label>
+                <input type="text" id="q-input-${idx}" required autocomplete="off" />
+            </div>`;
+    });
+
+    html += `<button type="submit" class="btn-primary">Submit Test Answers</button></form></div>`;
+    document.getElementById('active-test-area').innerHTML = html;
+}
+
+function submitTest(e) {
+    e.preventDefault();
+    let correctCount = 0;
+    let fn = activeTest.fn;
+
+    activeTest.questions.forEach((q, idx) => {
+        let val = parseFloat(document.getElementById(`q-input-${idx}`).value.trim());
+        if (!isNaN(val) && Math.abs(val - q.target) < 0.001) {
+            correctCount++;
+        }
+    });
+
+    let passed = activeTest.isInitial ? (correctCount >= 9) : (correctCount === activeTest.questions.length);
+    let logMsg = `Tested ${fn.toUpperCase()}: Scored ${correctCount}/${activeTest.questions.length}. Result: ${passed ? 'PASSED' : 'FAILED'}`;
+
+    if (passed) {
+        if (activeTest.isInitial) {
+            appData[fn].stage = 1;
+            appData[fn].status = 'temp';
+            appData[fn].nextTestTime = Date.now() + RETENTION_INTERVALS[0];
+        } else {
+            let nextStage = appData[fn].stage + 1;
+            if (nextStage >= 4) {
+                appData[fn].stage = 4;
+                appData[fn].status = 'unlocked';
+                appData[fn].nextTestTime = null;
+            } else {
+                appData[fn].stage = nextStage;
+                appData[fn].status = 'temp';
+                appData[fn].nextTestTime = Date.now() + RETENTION_INTERVALS[nextStage - 1];
+            }
+        }
+        alert(`Congratulations! You PASSED the test.`);
+    } else {
+        appData[fn].status = 'locked';
+        alert(`Test Failed. Function remains locked. Try again!`);
+    }
+
+    appData[fn].history.push({ timestamp: new Date().toLocaleTimeString(), log: logMsg });
+    saveData();
+    document.getElementById('active-test-area').innerHTML = '';
+}
+
+// --- BACKGROUND TIMER & LOCK CHECKER ---
+function checkRetentionTimers() {
+    let now = Date.now();
+    FUNCTIONS.forEach(fn => {
+        let data = appData[fn];
+        if (data.status === 'temp' && data.nextTestTime && now >= data.nextTestTime) {
+            data.status = 'locked';
+            saveData();
+            openTestForFunction(fn);
+            alert(`Time is up for ${fn.toUpperCase()} retention check! Answer 3 questions to re-unlock.`);
+        }
+    });
+}
+setInterval(checkRetentionTimers, 2000);
+
+// --- ADMIN & UI UPDATES ---
+function updateUI() {
+    const map = { 'add': 'btn-add', 'subtract': 'btn-subtract', 'multiply': 'btn-multiply', 'divide': 'btn-divide', 'square': 'btn-square', 'sqrt': 'btn-sqrt' };
+
+    FUNCTIONS.forEach(fn => {
+        let btn = document.getElementById(map[fn]);
+        let isLocked = appData[fn].status === 'locked';
+        if (isLocked) {
+            btn.style.opacity = '0.4';
+            btn.title = 'Locked - Click to unlock via test';
+        } else {
+            btn.style.opacity = '1';
+            btn.title = appData[fn].status === 'temp' ? 'Temporarily Unlocked' : 'Permanently Unlocked';
+        }
+    });
+
+    let adminHtml = '';
+    let logHtml = '';
+
+    FUNCTIONS.forEach(fn => {
+        let d = appData[fn];
+        let badgeClass = d.status === 'unlocked' ? 'badge-unlocked' : (d.status === 'temp' ? 'badge-temp' : 'badge-locked');
+        
+        let timerText = '';
+        if (d.status === 'temp' && d.nextTestTime) {
+            let leftSecs = Math.max(0, Math.round((d.nextTestTime - Date.now()) / 1000));
+            timerText = `<br/><small>Re-test in: ${Math.floor(leftSecs/60)}m ${leftSecs%60}s</small>`;
+        }
+
+        adminHtml += `
+            <div style="display:flex; justify-between; align-items:center; margin-bottom:0.5rem; font-size:0.9rem;">
+                <span><strong>${fn.toUpperCase()}</strong>: <span class="badge ${badgeClass}">${d.status}</span>${timerText}</span>
+            </div>`;
+
+        d.history.forEach(h => {
+            logHtml = `<div class="log-entry"><strong>[${h.timestamp}]</strong> ${h.log}</div>` + logHtml;
+        });
+    });
+
+    document.getElementById('admin-status-list').innerHTML = adminHtml;
+    document.getElementById('admin-history-log').innerHTML = logHtml || '<span style="color:var(--text-muted); font-size:0.8rem;">No activity recorded yet.</span>';
+
+    let selectHtml = '<p style="font-size:0.85rem; font-weight:bold; margin-bottom:0.5rem;">Manual Test Select:</p>';
+    FUNCTIONS.forEach(fn => {
+        selectHtml += `<button onclick="openTestForFunction('${fn}')" style="font-size:0.8rem; padding:0.3rem 0.6rem; margin:0.2rem;">${fn.toUpperCase()}</button>`;
+    });
+    document.getElementById('test-selector-list').innerHTML = selectHtml;
+}
+
+// --- MODAL CONTROLS ---
+function openAboutModal() {
+    document.getElementById('about-modal').style.display = 'flex';
+}
+
+function closeAboutModal() {
+    document.getElementById('about-modal').style.display = 'none';
+}
+
+// Close modal when clicking on the transparent backdrop
+document.getElementById('about-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'about-modal') closeAboutModal();
+});
+
+// --- COLUMN LAYOUT CONTROLS ---
+function toggleColumn(colId) {
+    document.getElementById(colId).classList.toggle('collapsed');
+}
+
+function expandColumn(colId) {
+    document.getElementById(colId).classList.remove('collapsed');
+}
+
+function resetAllData() {
+    if (confirm("Reset all test progress and locks?")) {
+        localStorage.removeItem('calc_knowledge_data');
+        appData = {};
+        initData();
+    }
+}
+
+// Initialization
+initData();
+</script>
+</body>
+</html>
